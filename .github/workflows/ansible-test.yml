@@ -46,22 +46,10 @@ jobs:
     strategy:
       matrix:
         ansible:
-          # It's important that Sanity is tested against all stable-X.Y branches
-          # Testing against `devel` may fail as new tests are added.
-          # An alternative to `devel` is the `milestone` branch with
-          # gets synchronized with `devel` every few weeks and therefore
-          # tends to be a more stable target. Be aware that it is not updated
-          # around creation of a new stable branch, this might cause a problem
-          # that two different versions of ansible-test use the same sanity test
-          # ignore.txt file.
-          # - stable-2.9 # Only if your collection supports Ansible 2.9
-          # - stable-2.10 # Only if your collection supports ansible-base 2.10
-          #- stable-2.11
-          #- stable-2.12
-          - stable-2.13
-          - stable-2.14
+          # Can't use before 2.17 as the module is supporting python 3.5+
+          - stable-2.17
+          - stable-2.18
           - devel
-        # - milestone
     runs-on: ubuntu-latest
     steps:
       # Run sanity tests inside a Docker container.

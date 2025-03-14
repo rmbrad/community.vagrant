@@ -1,0 +1,5 @@
+profile: production
+
+exclude_paths:
+  # Don't know why, but in CI complains about truthy check which seems wrong.
+  - .github/

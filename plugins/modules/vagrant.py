@@ -20,22 +20,9 @@
 #  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 #  DEALINGS IN THE SOFTWARE.
 
+from __future__ import absolute_import, division, print_function
+__metaclass__ = type
 
-import contextlib
-import copy
-import datetime
-import os
-import subprocess
-import sys
-from collections.abc import MutableMapping
-
-import jinja2
-from ansible.module_utils.basic import AnsibleModule
-
-try:
-    import vagrant
-except ImportError:
-    sys.exit("ERROR: Driver missing, install python-vagrant.")
 ANSIBLE_METADATA = {
     "metadata_version": "0.1",
     "status": ["preview"],
@@ -48,133 +35,192 @@ module: vagrant
 short_description: Manage Vagrant instances
 description:
   - Manage the life cycle of Vagrant instances.
-version_added: 2.0
 author:
-  - Cisco Systems, Inc.
+  - Cisco Systems, Inc. (!UNKNOWN)
 options:
   instances:
     description:
       - list of instances to handle
     required: False
-    default: []
+    type: list
+    elements: dict
   instance_name:
     description:
       - Assign a name to a new instance or match an existing instance.
     required: False
-    default: None
+    type: str
   instance_interfaces:
     description:
       - Assign interfaces to a new instance.
     required: False
     default: []
+    type: list
+    elements: dict
   instance_raw_config_args:
     description:
       - Additional Vagrant options not explicitly exposed by this module.
     required: False
-    default: None
+    type: list
+    elements: str
   config_options:
     description:
       - Additional config options not explicitly exposed by this module.
     required: False
+    type: dict
     default: {}
   platform_box:
     description:
       - Name of Vagrant box.
-    required: True
-    default: None
+    type: str
   platform_box_version:
     description:
       - Explicit version of Vagrant box to use.
     required: False
-    default: None
+    type: str
   platform_box_url:
     description:
       - The URL to a Vagrant box.
     required: False
-    default: None
+    type: str
+  platform_box_architecture:
+    description:
+      - The architecture of the Vagrant box.
+    required: False
+    type: str
   platform_box_download_checksum:
     description:
       - The checksum of the box specified by platform_box_url.
     required: False
-    default: None
+    type: str
   platform_box_download_checksum_type:
     description:
       - The type of checksum specified by platform_box_download_checksum (if any).
     required: False
-    default: None
+    type: str
   provider_name:
     description:
       - Name of the Vagrant provider to use.
     required: False
     default: virtualbox
+    type: str
   provider_memory:
     description:
       - Amount of memory to allocate to the instance.
     required: False
     default: 512
+    type: int
   provider_cpus:
     description:
       - Number of CPUs to allocate to the instance.
     required: False
     default: 2
+    type: int
   provider_options:
     description:
       - Additional provider options not explicitly exposed by this module.
     required: False
+    type: dict
     default: {}
   provider_override_args:
     description:
       - Additional override options not explicitly exposed by this module.
     required: False
-    default: None
+    type: list
+    elements: str
   provider_raw_config_args:
     description:
       - Additional Vagrant options not explicitly exposed by this module.
     required: False
-    default: None
+    type: list
+    elements: str
   force_stop:
     description:
       - Force halt the instance, then destroy the instance.
     required: False
     default: False
+    type: bool
   state:
     description:
       - The desired state of the instance.
-    required: True
     choices: ['up', 'halt', 'destroy']
-    default: None
+    type: str
+    default: up
   workdir:
     description:
-      - vagrant working directory
+      - vagrant working directory. If not specified, it will be set to
+        the content of MOLECULE_EPHEMERAL_DIRECTORY environment variable
     required: False
-    default: content of MOLECULE_EPHEMERAL_DIRECTORY environment variable
+    type: str
   default_box:
     description:
       - Default vagrant box to use when not specified in instance configuration
     required: False
-    default: None
+    type: str
   cachier:
     description:
       - Cachier scope configuration. Can be "machine" or "box". Any other value
         will disable cachier.
     required: False
     default: "machine"
+    type: str
   parallel:
     description:
       - Enable or disable parallelism when bringing up the VMs by
         setting VAGRANT_NO_PARALLEL environment variable.
     required: False
     default: True
+    type: bool
+  provision:
+    description:
+      - Enable or disable vagrant provisioning.
+    required: False
+    default: False
+    type: bool
 
 requirements:
-    - python >= 2.6
+    - python >= 3.10
     - python-vagrant
     - vagrant
 """
 
 EXAMPLES = """
-See doc/source/configuration.rst
+- name: Create instance
+  ansible.community.vagrant:
+    instances:
+      - name: instance
+        default_box: generic/alpine316
+        provider_name: libvirt
+    state: up
 """
+
+import contextlib
+import copy
+import datetime
+import os
+import subprocess
+import traceback
+from collections.abc import MutableMapping
+
+from ansible.module_utils.basic import AnsibleModule, missing_required_lib
+
+try:
+    import vagrant
+except ImportError:
+    HAS_VAGRANT = False
+    VAGRANT_IMPORT_ERROR = traceback.format_exc()
+else:
+    HAS_VAGRANT = True
+    VAGRANT_IMPORT_ERROR = None
+
+try:
+    import jinja2
+except ImportError:
+    HAS_JINJA2 = False
+    JINJA2_IMPORT_ERROR = traceback.format_exc()
+else:
+    HAS_JINJA2 = True
+    JINJA2_IMPORT_ERROR = None
+
 
 VAGRANTFILE_TEMPLATE = """
 {% macro ruby_format(value) %}
@@ -691,17 +737,17 @@ class VagrantClient:
     def _get_stderr_log(self):
         return self._get_vagrant_log("err")
 
-    def _get_vagrant_log(self, __type, /):
+    def _get_vagrant_log(self, __type):
         return os.path.join(self._config["workdir"], f"vagrant.{__type}")
 
 
 def main():
     module = AnsibleModule(
         argument_spec={
-            "instances": {"type": "list", "required": False},
+            "instances": {"type": "list", "required": False, "elements": "dict"},
             "instance_name": {"type": "str", "required": False, "default": None},
-            "instance_interfaces": {"type": "list", "default": []},
-            "instance_raw_config_args": {"type": "list", "default": None},
+            "instance_interfaces": {"type": "list", "default": [], "elements": "dict"},
+            "instance_raw_config_args": {"type": "list", "default": None, "elements": "str"},
             "config_options": {"type": "dict", "default": {}},
             "platform_box": {"type": "str", "required": False},
             "platform_box_version": {"type": "str"},
@@ -712,8 +758,8 @@ def main():
             "provider_memory": {"type": "int", "default": 512},
             "provider_cpus": {"type": "int", "default": 2},
             "provider_options": {"type": "dict", "default": {}},
-            "provider_override_args": {"type": "list", "default": None},
-            "provider_raw_config_args": {"type": "list", "default": None},
+            "provider_override_args": {"type": "list", "default": None, "elements": "str"},
+            "provider_raw_config_args": {"type": "list", "default": None, "elements": "str"},
             "provider_name": {"type": "str", "default": "virtualbox"},
             "default_box": {"type": "str", "default": None},
             "provision": {"type": "bool", "default": False},
@@ -733,6 +779,16 @@ def main():
         ],
         supports_check_mode=False,
     )
+
+    if not HAS_VAGRANT:
+        module.fail_json(
+            msg=missing_required_lib('vagrant'),
+            exception=VAGRANT_IMPORT_ERROR)
+
+    if not HAS_JINJA2:
+        module.fail_json(
+            msg=missing_required_lib('jinja2'),
+            exception=JINJA2_IMPORT_ERROR)
 
     if not (bool(module.params["instances"]) ^ bool(module.params["instance_name"])):
         module.fail_json(
